@@ -912,3 +912,16 @@ td.notif-retry {
     padding: 0.55rem 0.8rem;
   }
 }
+
+/* ---------- tide chart ---------- */
+
+.tide-chart-wrap {
+  padding: 1rem 1.1rem;
+  display: flex;
+  justify-content: center;
+}
+
+.tide-chart-wrap svg {
+  max-width: 100%;
+  height: auto;
+}

@@ -581,7 +581,7 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     };
     window.document.getElementById('type-filter').dispatchEvent(new window.Event('change'));
     await flush();
-    expect(pending.length).toBe(3);
+    expect(pending.length).toBe(4);
 
     // The connection drops while those reads are in flight...
     setOnline(window, false);
@@ -645,17 +645,17 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     const first = holdBoardReads(window);
     startRefresh(window);
     await flush();
-    expect(first.length).toBe(3);
+    expect(first.length).toBe(4);
 
     startRefresh(window);
     startRefresh(window);
     window.dispatchEvent(new window.Event('online')); // reconnect also asks
     await flush();
-    expect(first.length).toBe(3); // nothing new while the first is running
+    expect(first.length).toBe(4); // nothing new while the first is running
 
     for (const r of first) r.resolve(makeRes(boardBody(r.u, 'MV First'), { fromCache: false }));
     await flush();
-    expect(first.length).toBe(6); // exactly one follow-up cycle, not three
+    expect(first.length).toBe(8); // exactly one follow-up cycle, not three
   });
 
   test('a hung notifications request does not hold up the next board refresh', async () => {
@@ -675,8 +675,8 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     const afterFirst = boardReads.length;
     startRefresh(window);
     await flush();
-    expect(afterFirst).toBe(3);
-    expect(boardReads.length).toBe(6); // the second cycle ran
+    expect(afterFirst).toBe(4);
+    expect(boardReads.length).toBe(8); // the second cycle ran
   });
 
   test('headers that arrive but a body that stalls still time out and free the lock', async () => {
@@ -708,7 +708,7 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     stall = false;
     startRefresh(window);
     await flush();
-    expect(boardReads.length).toBe(6);
+    expect(boardReads.length).toBe(8);
     expect(window.document.getElementById('status-badge').textContent).toBe('LIVE');
   });
 
@@ -727,7 +727,7 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     };
     startRefresh(window);
     await flush();
-    expect(signals.length).toBe(2);
+    expect(signals.length).toBe(3);
     expect(signals.every((sig) => sig && sig.aborted)).toBe(true);
   });
 
@@ -805,13 +805,13 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     expect(window.document.getElementById('status-badge').textContent).toBe('STALE');
     // The hung requests were cancelled, not just abandoned: left open, each
     // cycle against a dead server would add three more (Copilot on #61).
-    expect(signals.length).toBe(3);
+    expect(signals.length).toBe(4);
     expect(signals.every((sig) => sig && sig.aborted)).toBe(true);
 
     hang = false;
     startRefresh(window);
     await flush();
-    expect(boardReads.length).toBe(6); // the lock was released
+    expect(boardReads.length).toBe(8); // the lock was released
     expect(window.document.getElementById('status-badge').textContent).toBe('LIVE');
   });
 
@@ -826,12 +826,12 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     startRefresh(window); // queued follow-up
     await flush();
 
-    for (const r of held.splice(0, 3))
+    for (const r of held.splice(0, 4))
       r.resolve(makeRes(boardBody(r.u, 'MV Cached'), { fromCache: true }));
     await flush();
     expect(window.document.getElementById('status-badge').textContent).toBe('STALE');
 
-    expect(held.length).toBe(3); // the follow-up's reads, issued only now
+    expect(held.length).toBe(4); // the follow-up's reads, issued only now
     for (const r of held) r.resolve(makeRes(boardBody(r.u, 'MV Fresh'), { fromCache: false }));
     await flush();
     const board = window.document.getElementById('arrivals-body').textContent;
@@ -1177,9 +1177,9 @@ describe('SVD-18 Depart action on occupied berths', () => {
     filter.value = 'tanker';
     filter.dispatchEvent(new window.Event('change')); // queued behind A
     await flush();
-    expect(held.length).toBe(3);
+    expect(held.length).toBe(4);
 
-    for (const r of held.splice(0, 3)) {
+    for (const r of held.splice(0, 4)) {
       const body = r.u.includes('arrivals')
         ? { arrivals: [{ ...EXPECTED_VESSEL, vesselName: 'MV Unfiltered Cargo' }] }
         : r.u.includes('berths')
@@ -1279,9 +1279,9 @@ describe('SVD-18 Depart action on occupied berths', () => {
     await flush();
     departButtons(document)[0].click(); // POST ok; its refresh queues behind
     await flush();
-    expect(held.length).toBe(3); // only the pre-depart cycle is reading
+    expect(held.length).toBe(4); // only the pre-depart cycle is reading
 
-    for (const r of held.splice(0, 3)) {
+    for (const r of held.splice(0, 4)) {
       const body = r.u.includes('berths')
         ? { berths: [berthWith([occupant('arr-1', 'MV One', 'arrived')])] }
         : r.u.includes('arrivals')
@@ -1290,7 +1290,7 @@ describe('SVD-18 Depart action on occupied berths', () => {
       r.resolve(makeRes(body, { fromCache: false }));
     }
     await flush();
-    expect(held.length).toBe(3); // now the post-depart follow-up
+    expect(held.length).toBe(4); // now the post-depart follow-up
     for (const r of held) r.reject(new Error('network'));
     await flush();
 

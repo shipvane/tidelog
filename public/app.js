@@ -692,6 +692,131 @@ function renderWindows(windows) {
   }
 }
 
+/**
+ * Render a tide height chart as SVG in the windows panel.
+ * Uses the pure geometry functions from lib/tide-chart.js logic (inlined here).
+ */
+function renderTideChart(tideTable, windows, requiredHeightM) {
+  const chartBox = document.getElementById('tide-chart');
+  if (!chartBox) return; // Element may not exist in older cached HTML
+
+  chartBox.replaceChildren();
+
+  if (!tideTable || tideTable.length === 0) {
+    return; // No data to display
+  }
+
+  // Calculate height range from tide data
+  let min = Infinity;
+  let max = -Infinity;
+  for (const entry of tideTable) {
+    min = Math.min(min, entry.heightM);
+    max = Math.max(max, entry.heightM);
+  }
+  const margin = (max - min) * 0.1;
+  const minHeightM = min - margin;
+  const maxHeightM = max + margin;
+
+  // Calculate time range
+  const times = tideTable.map((e) => new Date(e.time).getTime());
+  const minTimeMs = Math.min(...times);
+  const maxTimeMs = Math.max(...times);
+
+  // Chart dimensions
+  const svgWidth = 400;
+  const svgHeight = 150;
+
+  // Helper: map time to x pixel
+  const timeToX = (timeMs) => {
+    if (minTimeMs === maxTimeMs) return 0;
+    return ((timeMs - minTimeMs) / (maxTimeMs - minTimeMs)) * svgWidth;
+  };
+
+  // Helper: map height to y pixel (inverted, with margin)
+  const heightToY = (heightM) => {
+    if (minHeightM === maxHeightM) return svgHeight / 2;
+    const ratio = (heightM - minHeightM) / (maxHeightM - minHeightM);
+    return svgHeight * (1 - ratio);
+  };
+
+  // Build SVG
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.setAttributeNS(null, 'viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+  svg.setAttributeNS(null, 'width', '100%');
+  svg.setAttributeNS(null, 'height', '150');
+  svg.setAttributeNS(
+    null,
+    'style',
+    'max-width: 100%; border-radius: var(--radius); background: var(--paper)'
+  );
+  svg.setAttributeNS(null, 'role', 'img');
+  svg.setAttributeNS(
+    null,
+    'aria-label',
+    'Tide height chart for the next 48 hours with safe entry windows'
+  );
+
+  // Add safe window shadings
+  for (const window of windows) {
+    const startMs = new Date(window.start).getTime();
+    const endMs = new Date(window.end).getTime();
+    const x1 = timeToX(startMs);
+    const x2 = timeToX(endMs);
+
+    const rect = document.createElementNS(svgNS, 'rect');
+    rect.setAttributeNS(null, 'x', x1);
+    rect.setAttributeNS(null, 'y', '0');
+    rect.setAttributeNS(null, 'width', x2 - x1);
+    rect.setAttributeNS(null, 'height', svgHeight);
+    rect.setAttributeNS(null, 'fill', 'var(--teal-soft)');
+    rect.setAttributeNS(null, 'opacity', '0.5');
+    svg.appendChild(rect);
+  }
+
+  // Add tide curve as a path
+  const pathPoints = tideTable.map((entry) => {
+    const t = new Date(entry.time).getTime();
+    const x = timeToX(t);
+    const y = heightToY(entry.heightM);
+    return { x, y };
+  });
+
+  if (pathPoints.length > 0) {
+    let pathData = `M ${pathPoints[0].x} ${pathPoints[0].y}`;
+    for (let i = 0; i < pathPoints.length - 1; i += 1) {
+      const p0 = pathPoints[i];
+      const p1 = pathPoints[i + 1];
+      const c1x = p0.x + (p1.x - p0.x) / 3;
+      const c1y = p0.y + (p1.y - p0.y) / 3;
+      const c2x = p0.x + (2 * (p1.x - p0.x)) / 3;
+      const c2y = p0.y + (2 * (p1.y - p0.y)) / 3;
+      pathData += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${p1.x} ${p1.y}`;
+    }
+
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttributeNS(null, 'd', pathData);
+    path.setAttributeNS(null, 'stroke', 'var(--teal)');
+    path.setAttributeNS(null, 'stroke-width', '2');
+    path.setAttributeNS(null, 'fill', 'none');
+    svg.appendChild(path);
+  }
+
+  // Add reference line for required height
+  const refY = heightToY(requiredHeightM);
+  const refLine = document.createElementNS(svgNS, 'line');
+  refLine.setAttributeNS(null, 'x1', '0');
+  refLine.setAttributeNS(null, 'y1', refY);
+  refLine.setAttributeNS(null, 'x2', svgWidth);
+  refLine.setAttributeNS(null, 'y2', refY);
+  refLine.setAttributeNS(null, 'stroke', 'var(--red)');
+  refLine.setAttributeNS(null, 'stroke-width', '1');
+  refLine.setAttributeNS(null, 'stroke-dasharray', '4,2');
+  svg.appendChild(refLine);
+
+  chartBox.appendChild(svg);
+}
+
 function getTypeFilter() {
   return document.getElementById('type-filter').value;
 }
@@ -844,12 +969,20 @@ async function runRefresh() {
       fetchData(buildArrivalsUrl(), cycle.signal),
       fetchData('/api/berths', cycle.signal),
       fetchData(`/api/tides/windows?draftM=${REFERENCE_DRAFT_M}`, cycle.signal),
+      fetchData('/api/tides/table', cycle.signal),
     ]);
-    const [arrivalsRes, berthsRes, windowsRes] = reads.map((r) => r.data);
+    const [arrivalsRes, berthsRes, windowsRes, tideRes] = reads.map((r) => r.data);
 
     renderArrivals(arrivalsRes.arrivals, berthsRes.berths);
     renderBerths(berthsRes.berths);
     renderWindows(windowsRes.windows);
+
+    // Render the tide chart with the table and windows
+    if (tideRes && tideRes.entries) {
+      // Calculate required height: draft + safety margin - channel depth
+      const requiredHeightM = REFERENCE_DRAFT_M + 0.5 - tideRes.channelDepthM;
+      renderTideChart(tideRes.entries, windowsRes.windows, requiredHeightM);
+    }
 
     const arrivals = arrivalsRes.arrivals;
     document.getElementById('stat-expected').textContent = arrivals.filter(
