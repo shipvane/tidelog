@@ -7,6 +7,8 @@ const REFRESH_MS = 30_000;
 // `__tidelogRefreshTimeoutMs` exists only so tests needn't wait 15 s.
 const REFRESH_TIMEOUT_MS = window.__tidelogRefreshTimeoutMs || 15_000;
 const REFERENCE_DRAFT_M = 7.0;
+// Debounce time for search input in milliseconds
+const SEARCH_DEBOUNCE_MS = 250;
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 const dayTimeFmt = new Intl.DateTimeFormat(undefined, {
@@ -446,13 +448,19 @@ async function openAssignModal(arrival, allBerths) {
   modal.hidden = false;
 }
 
-function renderArrivals(arrivals, berths) {
+function renderArrivals(arrivals, berths, searchQuery) {
   const body = document.getElementById('arrivals-body');
   body.replaceChildren();
 
   if (arrivals.length === 0) {
     const row = el('tr');
-    const cell = el('td', 'empty', 'No arrivals logged yet.');
+    let cellText;
+    if (searchQuery && searchQuery.trim()) {
+      cellText = `No arrivals match "${searchQuery}".`;
+    } else {
+      cellText = 'No arrivals logged yet.';
+    }
+    const cell = el('td', 'empty', cellText);
     cell.colSpan = 7;
     row.appendChild(cell);
     body.appendChild(row);
@@ -813,11 +821,25 @@ function getTypeFilter() {
   return document.getElementById('type-filter').value;
 }
 
+function getSearchQuery() {
+  const searchBox = document.getElementById('search-arrivals');
+  if (!searchBox) return '';
+  return searchBox.value;
+}
+
 function buildArrivalsUrl() {
   const type = getTypeFilter();
+  const query = getSearchQuery();
   let url = '/api/arrivals';
+  const params = [];
   if (type) {
-    url += `?type=${encodeURIComponent(type)}`;
+    params.push(`type=${encodeURIComponent(type)}`);
+  }
+  if (query && query.trim()) {
+    params.push(`q=${encodeURIComponent(query)}`);
+  }
+  if (params.length > 0) {
+    url += `?${params.join('&')}`;
   }
   return url;
 }
@@ -965,7 +987,7 @@ async function runRefresh() {
     ]);
     const [arrivalsRes, berthsRes, windowsRes, tideRes] = reads.map((r) => r.data);
 
-    renderArrivals(arrivalsRes.arrivals, berthsRes.berths);
+    renderArrivals(arrivalsRes.arrivals, berthsRes.berths, getSearchQuery());
     renderBerths(berthsRes.berths);
     renderWindows(windowsRes.windows);
 
@@ -1022,9 +1044,27 @@ function tickClock() {
   document.getElementById('clock').textContent = timeFmt.format(new Date());
 }
 
+// Debounce timer for search input
+let searchDebounceTimer = null;
+
+function onSearchInput() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+  }
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = null;
+    refresh();
+  }, SEARCH_DEBOUNCE_MS);
+}
+
 document.getElementById('type-filter').addEventListener('change', () => {
   refresh();
 });
+
+const searchBox = document.getElementById('search-arrivals');
+if (searchBox) {
+  searchBox.addEventListener('input', onSearchInput);
+}
 
 // Reconnecting pulls fresh data without a manual reload; going offline flips the
 // badge immediately even though the last render is still on screen.
