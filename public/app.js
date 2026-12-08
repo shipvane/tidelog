@@ -692,6 +692,123 @@ function renderWindows(windows) {
   }
 }
 
+const tickFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit' });
+
+function svgEl(tag, attrs, text) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/**
+ * Tide height over the table's 48 h, with the safe windows shaded and the
+ * height the reference draft needs drawn as a dashed line. The geometry is
+ * computed by public/tide-chart.js (window.TideChart), which the tests run
+ * directly; this function only turns it into SVG and formats the labels.
+ */
+let lastTideChart = null;
+let tideChartResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(tideChartResizeTimer);
+  tideChartResizeTimer = setTimeout(() => {
+    if (lastTideChart) renderTideChart(...lastTideChart);
+  }, 150);
+});
+
+function renderTideChart(entries, windows, requiredHeightM) {
+  const box = document.getElementById('tide-chart');
+  // Older cached index.html: no chart container, or no tide-chart.js loaded.
+  if (!box || !window.TideChart) return;
+  box.replaceChildren();
+
+  lastTideChart = [entries, windows, requiredHeightM];
+  // Draw at the container's real pixel width so labels stay at their CSS size
+  // instead of scaling with a fixed viewBox; fewer time ticks on a phone.
+  const cs = getComputedStyle(box);
+  const inner = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const widthPx = Math.max(Math.round(inner), 280);
+  const c = window.TideChart.buildTideChart(entries, windows, requiredHeightM, {
+    widthPx,
+    heightPx: widthPx < 520 ? 150 : 190,
+    tickHours: widthPx < 520 ? 12 : 6,
+  });
+  if (c.empty) return;
+
+  const svg = svgEl('svg', {
+    viewBox: `0 0 ${c.width} ${c.height}`,
+    class: 'tide-chart',
+    role: 'img',
+    'aria-labelledby': 'tide-chart-title',
+  });
+  const open = windows.length;
+  svg.append(
+    svgEl(
+      'title',
+      { id: 'tide-chart-title' },
+      `Tide height for the next 48 hours. The dashed line is the ${requiredHeightM.toFixed(1)} m ` +
+        `tide a ${REFERENCE_DRAFT_M.toFixed(1)} m draft needs; ${open} safe ` +
+        `window${open === 1 ? '' : 's'} shaded, listed below.`
+    )
+  );
+
+  for (const t of c.heightTicks) {
+    svg.append(
+      svgEl('line', { class: 'tc-grid', x1: c.plot.left, x2: c.plot.right, y1: t.y, y2: t.y })
+    );
+    svg.append(
+      svgEl(
+        'text',
+        {
+          class: 'tc-label',
+          x: c.plot.left - 6,
+          y: t.y,
+          'text-anchor': 'end',
+          'dominant-baseline': 'middle',
+        },
+        `${t.heightM} m`
+      )
+    );
+  }
+  for (const b of c.bands) {
+    svg.append(
+      svgEl('rect', { class: 'tc-window', x: b.x, y: b.y, width: b.width, height: b.height })
+    );
+  }
+  for (const t of c.timeTicks) {
+    svg.append(
+      svgEl('line', {
+        class: 'tc-tick',
+        x1: t.x,
+        x2: t.x,
+        y1: c.plot.bottom,
+        y2: c.plot.bottom + 4,
+      })
+    );
+    svg.append(
+      svgEl(
+        'text',
+        { class: 'tc-label', x: t.x, y: c.plot.bottom + 16, 'text-anchor': 'middle' },
+        tickFmt.format(new Date(t.time))
+      )
+    );
+  }
+  if (c.required) {
+    svg.append(
+      svgEl('line', {
+        class: 'tc-required',
+        x1: c.required.x1,
+        x2: c.required.x2,
+        y1: c.required.y,
+        y2: c.required.y,
+      })
+    );
+  }
+  svg.append(svgEl('path', { class: 'tc-curve', d: c.curve }));
+
+  box.append(svg);
+}
+
 function getTypeFilter() {
   return document.getElementById('type-filter').value;
 }
@@ -844,12 +961,20 @@ async function runRefresh() {
       fetchData(buildArrivalsUrl(), cycle.signal),
       fetchData('/api/berths', cycle.signal),
       fetchData(`/api/tides/windows?draftM=${REFERENCE_DRAFT_M}`, cycle.signal),
+      fetchData('/api/tides/table', cycle.signal),
     ]);
-    const [arrivalsRes, berthsRes, windowsRes] = reads.map((r) => r.data);
+    const [arrivalsRes, berthsRes, windowsRes, tideRes] = reads.map((r) => r.data);
 
     renderArrivals(arrivalsRes.arrivals, berthsRes.berths);
     renderBerths(berthsRes.berths);
     renderWindows(windowsRes.windows);
+
+    // Render the tide chart with the table and windows
+    if (tideRes && tideRes.entries) {
+      // Calculate required height: draft + safety margin - channel depth
+      const requiredHeightM = REFERENCE_DRAFT_M + 0.5 - tideRes.channelDepthM;
+      renderTideChart(tideRes.entries, windowsRes.windows, requiredHeightM);
+    }
 
     const arrivals = arrivalsRes.arrivals;
     document.getElementById('stat-expected').textContent = arrivals.filter(

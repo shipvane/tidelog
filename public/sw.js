@@ -52,7 +52,7 @@
  * every deploy.
  */
 
-const CACHE_VERSION = 'v0.2.0-shell-1';
+const CACHE_VERSION = 'v0.2.0-shell-2';
 const CACHE_NAME = `tidelog-${CACHE_VERSION}`;
 
 // Harbor data lives in its own cache, kept apart from the shell so a shell
@@ -98,6 +98,7 @@ const FROM_CACHE_HEADER = 'X-TideLog-From-Cache';
 const PRECACHE_URLS = [
   '/',
   '/app.js',
+  '/tide-chart.js',
   '/sw-register.js',
   '/styles.css',
   '/manifest.webmanifest',
