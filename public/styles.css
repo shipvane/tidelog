@@ -286,6 +286,31 @@ body {
   color: var(--muted);
 }
 
+.search-box {
+  padding: 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.search-input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.86rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.search-input:focus {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+  border-color: var(--teal);
+}
+
+.search-input::placeholder {
+  color: var(--muted);
+}
+
 .table-wrap {
   overflow-x: auto;
   overflow-y: hidden;

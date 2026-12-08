@@ -61,8 +61,30 @@ function withBerth(arrival) {
   };
 }
 
-/** List arrivals, optionally filtered by ?status=expected|arrived|departed|overdue
- *  and/or ?type=<vesselType>. */
+/**
+ * Check if an arrival matches a search query.
+ * Performs case-insensitive substring matching against vessel name and IMO.
+ */
+function matchesSearch(arrival, query) {
+  if (!query || !query.trim()) {
+    return true;
+  }
+  const q = query.toLowerCase().trim();
+  const name = arrival.vesselName.toLowerCase();
+  if (name.includes(q)) {
+    return true;
+  }
+  if (arrival.imo) {
+    const imo = arrival.imo.toLowerCase();
+    if (imo.includes(q)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** List arrivals, optionally filtered by ?status=expected|arrived|departed|overdue,
+ *  ?type=<vesselType>, and/or ?q=<search> for vessel name or IMO. */
 router.get('/', (req, res) => {
   let arrivals = [...db.state.arrivals.values()];
 
@@ -82,6 +104,10 @@ router.get('/', (req, res) => {
       return res.status(400).json({ error: `type must be one of: ${VESSEL_TYPES.join(', ')}` });
     }
     arrivals = arrivals.filter((a) => a.vesselType === type);
+  }
+
+  if (req.query.q) {
+    arrivals = arrivals.filter((a) => matchesSearch(a, req.query.q));
   }
 
   res.json({ arrivals: arrivals.map(withBerth) });
