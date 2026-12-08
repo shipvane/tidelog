@@ -1,291 +1,193 @@
 'use strict';
 
-const {
-  timeToX,
-  heightToY,
-  generateTideCurve,
-  generateWindowShading,
-  generateReferenceLine,
-  calculateHeightRange,
-  calculateTimeRange,
-  buildTideChart,
-} = require('../lib/tide-chart');
+// The SAME file the page loads with a <script> tag (public/tide-chart.js), so
+// these tests cover the geometry the browser actually draws, not a copy of it.
+const { scale, heightDomain, smoothPath, buildTideChart } = require('../public/tide-chart');
+const db = require('../routes/db');
+const { safeWindows, requiredTideHeight } = require('../lib/tides');
 
-describe('timeToX', () => {
-  test('maps min time to x=0', () => {
-    expect(timeToX(1000, 1000, 2000, 400)).toBe(0);
+const START = new Date('2026-03-01T00:00:00Z');
+const table = db.buildTideTable(START); // hourly, 49 samples, 48 h
+const REQUIRED = requiredTideHeight({ draftM: 7.0, channelDepthM: db.CHANNEL_DEPTH_M });
+const windows = safeWindows(table, { draftM: 7.0, channelDepthM: db.CHANNEL_DEPTH_M });
+
+/** Every absolute x,y pair named in an SVG path string. */
+function pathPoints(d) {
+  const nums = d.match(/-?[\d.]+/g).map(Number);
+  const pts = [];
+  for (let i = 0; i < nums.length; i += 2) pts.push({ x: nums[i], y: nums[i + 1] });
+  return pts;
+}
+
+describe('scale', () => {
+  test('maps domain ends onto range ends, including an inverted range', () => {
+    expect(scale(0, 0, 10, 100, 200)).toBe(100);
+    expect(scale(10, 0, 10, 100, 200)).toBe(200);
+    expect(scale(10, 0, 10, 200, 100)).toBe(100); // y axis: higher value, smaller y
   });
 
-  test('maps max time to x=chartWidth', () => {
-    expect(timeToX(2000, 1000, 2000, 400)).toBe(400);
-  });
-
-  test('maps midpoint time to half width', () => {
-    expect(timeToX(1500, 1000, 2000, 400)).toBe(200);
-  });
-
-  test('handles zero-width chart', () => {
-    expect(timeToX(1500, 1000, 2000, 0)).toBe(0);
-  });
-
-  test('handles zero-width time range', () => {
-    expect(timeToX(1000, 1000, 1000, 400)).toBe(0);
+  test('a zero-width domain lands in the middle instead of dividing by zero', () => {
+    expect(scale(5, 5, 5, 0, 100)).toBe(50);
   });
 });
 
-describe('heightToY', () => {
-  test('maps max height to y=0 (top)', () => {
-    expect(heightToY(5, 0, 5, 100)).toBe(0);
+describe('heightDomain', () => {
+  test('rounds outward to whole metres', () => {
+    expect(heightDomain([{ heightM: 0.6 }, { heightM: 4.4 }])).toEqual({ minM: 0, maxM: 5 });
   });
 
-  test('maps min height to y=chartHeight (bottom)', () => {
-    expect(heightToY(0, 0, 5, 100)).toBe(100);
-  });
-
-  test('maps mid height to mid y', () => {
-    expect(heightToY(2.5, 0, 5, 100)).toBe(50);
-  });
-
-  test('handles zero-height chart', () => {
-    expect(heightToY(2.5, 0, 5, 0)).toBe(0);
-  });
-
-  test('handles zero-height range', () => {
-    expect(heightToY(5, 5, 5, 100)).toBe(50);
-  });
-
-  test('clips heights outside the range', () => {
-    // Should still apply the mapping function even outside range
-    expect(heightToY(6, 0, 5, 100)).toBeCloseTo(-20); // above max
-  });
-});
-
-describe('calculateHeightRange', () => {
-  test('finds min and max from entries', () => {
-    const entries = [
-      { time: '2026-03-01T00:00:00Z', heightM: 2 },
-      { time: '2026-03-01T06:00:00Z', heightM: 5 },
-      { time: '2026-03-01T12:00:00Z', heightM: 1 },
-    ];
-    const range = calculateHeightRange(entries);
-    expect(range.minHeightM).toBeLessThan(1);
-    expect(range.maxHeightM).toBeGreaterThan(5);
-  });
-
-  test('adds margin of 10% of range', () => {
-    const entries = [
-      { time: '2026-03-01T00:00:00Z', heightM: 0 },
-      { time: '2026-03-01T06:00:00Z', heightM: 10 },
-    ];
-    const range = calculateHeightRange(entries);
-    expect(range.minHeightM).toBe(-1); // 0 - (10 * 0.1)
-    expect(range.maxHeightM).toBe(11); // 10 + (10 * 0.1)
-  });
-
-  test('handles single entry', () => {
-    const entries = [{ time: '2026-03-01T00:00:00Z', heightM: 5 }];
-    const range = calculateHeightRange(entries);
-    // margin is 0 * 0.1 = 0
-    expect(range.minHeightM).toBe(5);
-    expect(range.maxHeightM).toBe(5);
-  });
-
-  test('handles negative heights', () => {
-    const entries = [
-      { time: '2026-03-01T00:00:00Z', heightM: -2 },
-      { time: '2026-03-01T06:00:00Z', heightM: 2 },
-    ];
-    const range = calculateHeightRange(entries);
-    expect(range.minHeightM).toBeLessThan(-2);
-    expect(range.maxHeightM).toBeGreaterThan(2);
-  });
-});
-
-describe('calculateTimeRange', () => {
-  test('finds min and max times from entries', () => {
-    const entries = [
-      { time: '2026-03-01T00:00:00Z', heightM: 1 },
-      { time: '2026-03-01T12:00:00Z', heightM: 2 },
-      { time: '2026-03-01T06:00:00Z', heightM: 1.5 },
-    ];
-    const range = calculateTimeRange(entries);
-    expect(range.minTimeMs).toBe(new Date('2026-03-01T00:00:00Z').getTime());
-    expect(range.maxTimeMs).toBe(new Date('2026-03-01T12:00:00Z').getTime());
-  });
-
-  test('handles empty entries', () => {
-    const range = calculateTimeRange([]);
-    expect(range.minTimeMs).toBe(0);
-    expect(range.maxTimeMs).toBe(0);
-  });
-
-  test('handles single entry', () => {
-    const entries = [{ time: '2026-03-01T06:00:00Z', heightM: 1 }];
-    const range = calculateTimeRange(entries);
-    const timeMs = new Date('2026-03-01T06:00:00Z').getTime();
-    expect(range.minTimeMs).toBe(timeMs);
-    expect(range.maxTimeMs).toBe(timeMs);
-  });
-});
-
-describe('generateTideCurve', () => {
-  const minTime = new Date('2026-03-01T00:00:00Z').getTime();
-  const maxTime = new Date('2026-03-01T06:00:00Z').getTime();
-
-  test('generates a path starting with M (moveto)', () => {
-    const entries = [
-      { time: '2026-03-01T00:00:00Z', heightM: 1 },
-      { time: '2026-03-01T06:00:00Z', heightM: 3 },
-    ];
-    const path = generateTideCurve(entries, 0, 4, minTime, maxTime, 200, 100);
-    expect(path).toMatch(/^M /);
-  });
-
-  test('includes cubic Bézier segments for each pair', () => {
-    const entries = [
-      { time: '2026-03-01T00:00:00Z', heightM: 1 },
-      { time: '2026-03-01T03:00:00Z', heightM: 2 },
-      { time: '2026-03-01T06:00:00Z', heightM: 3 },
-    ];
-    const path = generateTideCurve(entries, 0, 4, minTime, maxTime, 200, 100);
-    const curveCount = (path.match(/ C /g) || []).length;
-    expect(curveCount).toBe(2); // 2 segments for 3 points
-  });
-
-  test('returns empty string for no entries', () => {
-    const path = generateTideCurve([], 0, 4, minTime, maxTime, 200, 100);
-    expect(path).toBe('');
-  });
-
-  test('handles single entry with just moveto', () => {
-    const entries = [{ time: '2026-03-01T00:00:00Z', heightM: 1 }];
-    const path = generateTideCurve(entries, 0, 4, minTime, maxTime, 200, 100);
-    expect(path).toMatch(/^M /);
-  });
-});
-
-describe('generateWindowShading', () => {
-  const minTime = new Date('2026-03-01T00:00:00Z').getTime();
-  const maxTime = new Date('2026-03-01T06:00:00Z').getTime();
-
-  test('generates a polygon points string', () => {
-    const window = {
-      start: '2026-03-01T01:00:00Z',
-      end: '2026-03-01T05:00:00Z',
-    };
-    const points = generateWindowShading(window, minTime, maxTime, 200, 100);
-    expect(typeof points).toBe('string');
-    // Should be in the format: "x,y x,y x,y x,y"
-    expect(points).toMatch(/[\d.]+,[\d.]+ [\d.]+,[\d.]+ [\d.]+,[\d.]+ [\d.]+,[\d.]+/);
-  });
-
-  test('creates a quad with correct x positions', () => {
-    const window = {
-      start: '2026-03-01T01:30:00Z',
-      end: '2026-03-01T04:30:00Z',
-    };
-    const points = generateWindowShading(window, minTime, maxTime, 200, 100);
-    const coords = points.split(' ').map((p) => p.split(',').map(Number));
-    // Should have 4 points (quad)
-    expect(coords).toHaveLength(4);
-    // First and second points should have same x (left edge)
-    expect(coords[0][0]).toBeCloseTo(coords[1][0]);
-    // Third and fourth points should have same x (right edge)
-    expect(coords[2][0]).toBeCloseTo(coords[3][0]);
-    // Left x should be less than right x
-    expect(coords[0][0]).toBeLessThan(coords[2][0]);
-  });
-
-  test('places all points at chart bottom', () => {
-    const window = {
-      start: '2026-03-01T01:00:00Z',
-      end: '2026-03-01T05:00:00Z',
-    };
-    const points = generateWindowShading(window, minTime, maxTime, 200, 100);
-    const coords = points.split(' ').map((p) => p.split(',').map(Number));
-    // All y coordinates should be chartHeight (100)
-    coords.forEach((p) => {
-      expect(p[1]).toBe(100);
+  test('stretches to include the required height, so the line is never off the chart', () => {
+    expect(heightDomain([{ heightM: 2.1 }, { heightM: 2.9 }], 5.2)).toEqual({ minM: 2, maxM: 6 });
+    expect(heightDomain([{ heightM: 2.1 }, { heightM: 2.9 }], -1.5)).toEqual({
+      minM: -2,
+      maxM: 3,
     });
   });
-});
 
-describe('generateReferenceLine', () => {
-  test('generates a line at the correct height', () => {
-    const line = generateReferenceLine(1.5, 0, 5, 200, 100);
-    // height 1.5 is 30% from bottom, so y = 100 * (1 - 0.3) = 70
-    expect(line.y1).toBeCloseTo(70);
-    expect(line.y2).toBeCloseTo(70);
-  });
-
-  test('spans the full width', () => {
-    const line = generateReferenceLine(1.5, 0, 5, 200, 100);
-    expect(line.x1).toBe(0);
-    expect(line.x2).toBe(200);
-  });
-
-  test('handles height outside the range', () => {
-    const line = generateReferenceLine(6, 0, 5, 200, 100);
-    // height 6 is above max (5), so it should be negative y
-    expect(line.y1).toBeLessThan(0);
+  test('a flat tide still gets a non-zero range', () => {
+    const d = heightDomain([{ heightM: 3 }, { heightM: 3 }]);
+    expect(d.maxM).toBeGreaterThan(d.minM);
   });
 });
 
-describe('buildTideChart', () => {
-  const tideTable = [
-    { time: '2026-03-01T00:00:00Z', heightM: 1 },
-    { time: '2026-03-01T03:00:00Z', heightM: 3 },
-    { time: '2026-03-01T06:00:00Z', heightM: 2 },
-  ];
-
-  const windows = [
-    {
-      start: '2026-03-01T01:00:00Z',
-      end: '2026-03-01T05:00:00Z',
-    },
-  ];
-
-  test('returns empty chart for no tide data', () => {
-    const chart = buildTideChart([], windows, 1.5, { widthPx: 200, heightPx: 100 });
-    expect(chart.empty).toBe(true);
-    expect(chart.curve).toBe('');
-  });
-
-  test('includes tide curve, shading, and reference line', () => {
-    const chart = buildTideChart(tideTable, windows, 1.5, { widthPx: 200, heightPx: 100 });
-    expect(chart.empty).toBe(false);
-    expect(chart.curve).toMatch(/^M /);
-    expect(chart.shading).toHaveLength(1);
-    expect(chart.referenceLine).toHaveProperty('x1');
-  });
-
-  test('includes height and time ranges', () => {
-    const chart = buildTideChart(tideTable, windows, 1.5, { widthPx: 200, heightPx: 100 });
-    expect(chart.heightRange).toHaveProperty('minHeightM');
-    expect(chart.heightRange).toHaveProperty('maxHeightM');
-    expect(chart.timeRange).toHaveProperty('minTimeMs');
-    expect(chart.timeRange).toHaveProperty('maxTimeMs');
-  });
-
-  test('uses default dimensions if not provided', () => {
-    const chart = buildTideChart(tideTable, windows, 1.5, {});
-    expect(chart.empty).toBe(false);
-    // Should generate a valid curve even without explicit dimensions
-    expect(chart.curve).toMatch(/^M /);
-  });
-
-  test('handles multiple windows', () => {
-    const multiWindows = [
-      { start: '2026-03-01T00:30:00Z', end: '2026-03-01T02:00:00Z' },
-      { start: '2026-03-01T03:30:00Z', end: '2026-03-01T05:00:00Z' },
+describe('smoothPath', () => {
+  test('passes exactly through every sample point', () => {
+    const pts = [
+      { x: 0, y: 10 },
+      { x: 10, y: 0 },
+      { x: 20, y: 10 },
+      { x: 30, y: 5 },
     ];
-    const chart = buildTideChart(tideTable, multiWindows, 1.5, { widthPx: 200, heightPx: 100 });
-    expect(chart.shading).toHaveLength(2);
+    const d = smoothPath(pts);
+    expect(d.startsWith('M 0 10')).toBe(true);
+    // Each "C c1, c2, end" segment ends on the next sample.
+    const ends = d
+      .split('C')
+      .slice(1)
+      .map((seg) => pathPoints(seg)[2]);
+    expect(ends).toEqual(pts.slice(1));
   });
 
-  test('handles no windows', () => {
-    const chart = buildTideChart(tideTable, [], 1.5, { widthPx: 200, heightPx: 100 });
-    expect(chart.empty).toBe(false);
-    expect(chart.shading).toHaveLength(0);
+  test('empty input draws nothing; one point is just a moveto', () => {
+    expect(smoothPath([])).toBe('');
+    expect(smoothPath([{ x: 1, y: 2 }])).toBe('M 1 2');
+  });
+});
+
+describe('buildTideChart against the real seeded tide table', () => {
+  const c = buildTideChart(table, windows, REQUIRED);
+
+  test('the curve spans the plot left to right and stays inside it', () => {
+    const pts = pathPoints(c.curve);
+    const xs = pts.map((p) => p.x);
+    expect(Math.min(...xs)).toBeCloseTo(c.plot.left);
+    expect(Math.max(...xs)).toBeCloseTo(c.plot.right);
+    // Control points may overshoot slightly; the samples (every 3rd point after M) may not.
+    const samples = [pts[0], ...pts.slice(1).filter((_, i) => i % 3 === 2)];
+    expect(samples).toHaveLength(table.length);
+    for (const p of samples) {
+      expect(p.y).toBeGreaterThanOrEqual(c.plot.top);
+      expect(p.y).toBeLessThanOrEqual(c.plot.bottom);
+    }
+  });
+
+  test('higher tide is drawn higher up (smaller y)', () => {
+    const samples = [pathPoints(c.curve)[0]];
+    const hi = table.reduce((a, b) => (b.heightM > a.heightM ? b : a));
+    const lo = table.reduce((a, b) => (b.heightM < a.heightM ? b : a));
+    const yOf = (e) =>
+      scale(
+        e.heightM,
+        c.heightTicks[0].heightM,
+        c.heightTicks.at(-1).heightM,
+        c.plot.bottom,
+        c.plot.top
+      );
+    expect(yOf(hi)).toBeLessThan(yOf(lo));
+    expect(samples[0].y).toBeCloseTo(yOf(table[0]), 1);
+  });
+
+  test('one full-height band per safe window, with real width (the old shading had zero height)', () => {
+    expect(windows.length).toBeGreaterThan(0);
+    expect(c.bands).toHaveLength(windows.length);
+    for (const b of c.bands) {
+      expect(b.width).toBeGreaterThan(0);
+      expect(b.height).toBeCloseTo(c.plot.bottom - c.plot.top);
+      expect(b.x).toBeGreaterThanOrEqual(c.plot.left);
+      expect(b.x + b.width).toBeLessThanOrEqual(c.plot.right + 1e-9);
+    }
+  });
+
+  test('inside every band the tide is at or above the required line', () => {
+    const t0 = new Date(table[0].time).getTime();
+    const t1 = new Date(table.at(-1).time).getTime();
+    for (const w of windows) {
+      const mid = (new Date(w.start).getTime() + new Date(w.end).getTime()) / 2;
+      const x = scale(mid, t0, t1, c.plot.left, c.plot.right);
+      const band = c.bands.find((b) => x >= b.x && x <= b.x + b.width);
+      expect(band).toBeDefined();
+      const nearest = table.reduce((a, e) =>
+        Math.abs(new Date(e.time).getTime() - mid) < Math.abs(new Date(a.time).getTime() - mid)
+          ? e
+          : a
+      );
+      expect(nearest.heightM).toBeGreaterThanOrEqual(REQUIRED);
+    }
+  });
+
+  test('the required line sits at the required height, across the full plot', () => {
+    const lo = c.heightTicks[0];
+    const hi = c.heightTicks.at(-1);
+    expect(c.required.heightM).toBe(REQUIRED);
+    expect(c.required.y).toBeCloseTo(scale(REQUIRED, lo.heightM, hi.heightM, lo.y, hi.y));
+    expect(c.required.x1).toBe(c.plot.left);
+    expect(c.required.x2).toBe(c.plot.right);
+  });
+
+  test('time ticks every 6 h from the first sample, 0 h through 48 h', () => {
+    expect(c.timeTicks).toHaveLength(9);
+    expect(c.timeTicks[0]).toEqual({ time: START.toISOString(), x: c.plot.left });
+    expect(c.timeTicks.at(-1).x).toBeCloseTo(c.plot.right);
+    expect(new Date(c.timeTicks[1].time) - START).toBe(6 * 3600_000);
+  });
+
+  test('a gridline per whole metre, bottom to top', () => {
+    const ms = c.heightTicks.map((t) => t.heightM);
+    expect(ms[0]).toBe(Math.floor(Math.min(...table.map((e) => e.heightM), REQUIRED)));
+    for (let i = 1; i < ms.length; i += 1) expect(ms[i] - ms[i - 1]).toBe(1);
+    expect(c.heightTicks[0].y).toBeCloseTo(c.plot.bottom);
+    expect(c.heightTicks.at(-1).y).toBeCloseTo(c.plot.top);
+  });
+});
+
+describe('buildTideChart edge cases', () => {
+  test('no tide data is an empty chart, not a crash', () => {
+    expect(buildTideChart([], [], 1.5).empty).toBe(true);
+    expect(buildTideChart(undefined, undefined, 1.5).empty).toBe(true);
+  });
+
+  test('a window running past the table is clipped to the plot', () => {
+    const c = buildTideChart(
+      table,
+      [{ start: table.at(-3).time, end: '2026-03-09T00:00:00Z' }],
+      1.5
+    );
+    expect(c.bands).toHaveLength(1);
+    expect(c.bands[0].x + c.bands[0].width).toBeCloseTo(c.plot.right);
+  });
+
+  test('a window entirely outside the table draws no band', () => {
+    const c = buildTideChart(
+      table,
+      [{ start: '2026-04-01T00:00:00Z', end: '2026-04-01T03:00:00Z' }],
+      1.5
+    );
+    expect(c.bands).toHaveLength(0);
+  });
+
+  test('no required height means no line, and the chart still draws', () => {
+    const c = buildTideChart(table, windows, undefined);
+    expect(c.required).toBeNull();
+    expect(c.curve).not.toBe('');
   });
 });

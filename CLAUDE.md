@@ -21,12 +21,12 @@ migration story — do not add one without being asked.
 
 ## Layout
 
-| path      | what goes there                                                       |
-| --------- | --------------------------------------------------------------------- |
-| `lib/`    | pure logic, no Express. Tides, berths, dues, CSV, manifest validation |
-| `routes/` | Express routers. Thin — parse, call `lib/`, respond                   |
-| `public/` | the whole UI: one `index.html`, one `app.js`, one `styles.css`        |
-| `tests/`  | Jest. `supertest` for routes, `jsdom` for markup                      |
+| path      | what goes there                                                          |
+| --------- | ------------------------------------------------------------------------ |
+| `lib/`    | pure logic, no Express. Tides, berths, dues, CSV, manifest validation    |
+| `routes/` | Express routers. Thin — parse, call `lib/`, respond                      |
+| `public/` | the whole UI: `index.html`, `app.js`, `styles.css`, plus `tide-chart.js` |
+| `tests/`  | Jest. `supertest` for routes, `jsdom` for markup                         |
 
 **Express on the server; nothing at all on the client.** `server.js` and
 `routes/` are Express. `public/` is served as written — vanilla browser JS in a
@@ -37,7 +37,8 @@ needs a precache list, it is maintained by hand.
 Server code is **CommonJS** (`require`, `module.exports`) with `'use strict'` at
 the top of every file, Node >= 20. `public/app.js` is neither — it is a browser
 script with no module system, so `require` there is a runtime error, not a style
-choice.
+choice. The one exception is `public/tide-chart.js`: pure geometry the page and
+Jest both load (a `window.TideChart` global, or `module.exports` under Node).
 
 ## The gate
 
