@@ -969,6 +969,41 @@ async function runNotifications() {
 const refreshNotifications = singleFlight(runNotifications);
 
 /**
+ * Render the average turnaround stat tile from the /api/stats/turnaround response.
+ * Shows "X.X h" with a note of how many departures contributed, or "–" and
+ * "no departures yet" when averageTurnaroundHours is null or not finite.
+ * Zero is a real, distinct value and is rendered as "0.0 h", not as "–".
+ */
+function renderTurnaround({ averageTurnaroundHours, count }) {
+  const valueEl = document.getElementById('stat-turnaround');
+  const noteEl = document.getElementById('stat-turnaround-note');
+  // Guard for an older cached index.html that predates these elements.
+  if (!valueEl || !noteEl) return;
+  const h = averageTurnaroundHours;
+  if (h === null || h === undefined || !Number.isFinite(h)) {
+    valueEl.textContent = '–';
+    noteEl.textContent = 'no departures yet';
+  } else {
+    valueEl.textContent = `${h.toFixed(1)} h`;
+    noteEl.textContent = count === 1 ? 'across 1 departure' : `across ${count} departures`;
+  }
+}
+
+// The turnaround stat runs outside the board cycle for the same reason as
+// notifications: /api/stats is not cached by the service worker
+// (public/sw.js CACHEABLE_API_EXACT), so an offline fetch would fail.
+// A failure here is non-fatal — the last value stays on screen.
+async function runTurnaround() {
+  try {
+    const { body } = await fetchJsonWithTimeout('/api/stats/turnaround');
+    renderTurnaround(body);
+  } catch {
+    // Non-fatal; keep showing last known state.
+  }
+}
+const refreshTurnaround = singleFlight(runTurnaround);
+
+/**
  * Re-read and re-render the board, one cycle at a time (SVD-23). Resolves true
  * when the board on screen is current, false when the reads failed.
  */
@@ -1035,10 +1070,11 @@ async function runRefresh() {
   }
 
   renderSyncState();
-  // Not awaited: the notifications panel is independent of the board's
-  // freshness, so it has its own one-at-a-time guard and timeout rather than
-  // riding (and delaying) the board's single-flight cycle.
+  // Not awaited: the notifications panel and the turnaround stat are independent
+  // of the board's freshness; each has its own one-at-a-time guard and timeout
+  // rather than riding (and delaying) the board's single-flight cycle.
   refreshNotifications();
+  refreshTurnaround();
   return rendered;
 }
 

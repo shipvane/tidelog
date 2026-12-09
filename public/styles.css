@@ -225,6 +225,11 @@ body {
   line-height: 1.9rem;
 }
 
+.stat-note {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 /* ---------- panels & tables ---------- */
 
 .panel {
@@ -917,10 +922,11 @@ td.notif-retry {
     gap: 1rem;
   }
 
-  /* The three counts share a row; the next-safe-window tile has the longest
-     value, so it takes the full row rather than wrapping inside a third of one. */
+  /* The four count tiles form a 2×2 grid; the next-safe-window tile has the
+     longest value, so it takes the full last row rather than wrapping inside
+     half of one. */
   .stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.6rem;
   }
 

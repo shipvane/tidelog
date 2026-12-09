@@ -667,6 +667,9 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     window.fetch = (url) => {
       const u = String(url);
       if (u.includes('/api/webhooks')) return new Promise(() => {}); // never answers
+      // /api/stats reads (turnaround tile) are outside the board cycle; exclude
+      // them from the board-read count this test is measuring.
+      if (u.includes('/api/stats')) return Promise.resolve(makeRes({}));
       boardReads.push(u);
       return Promise.resolve(makeRes(boardBody(u, 'MV Any'), { fromCache: false }));
     };
@@ -688,6 +691,9 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     window.fetch = (url) => {
       const u = String(url);
       if (u.includes('/api/webhooks')) return Promise.resolve(makeRes({ deliveries: [] }));
+      // /api/stats reads (turnaround tile) are outside the board cycle; exclude
+      // them from the board-read count this test is measuring.
+      if (u.includes('/api/stats')) return Promise.resolve(makeRes({}));
       boardReads.push(u);
       if (stall) {
         return Promise.resolve({
@@ -722,6 +728,9 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
       const u = String(url);
       if (u.includes('/api/webhooks')) return Promise.resolve(makeRes({ deliveries: [] }));
       if (u.includes('/api/arrivals')) return Promise.reject(new Error('network'));
+      // /api/stats reads (turnaround tile) are outside the board cycle and do
+      // not use the cycle's AbortSignal; exclude them from the signal count.
+      if (u.includes('/api/stats')) return Promise.resolve(makeRes({}));
       signals.push(opts && opts.signal);
       return new Promise(() => {}); // berths and tides hang
     };
@@ -791,6 +800,9 @@ describe('SVD-21 the LIVE badge reflects the data, not navigator.onLine', () => 
     window.fetch = (url, opts) => {
       const u = String(url);
       if (u.includes('/api/webhooks')) return Promise.resolve(makeRes({ deliveries: [] }));
+      // /api/stats reads (turnaround tile) are outside the board cycle; exclude
+      // them from the board-read and signal counts this test is measuring.
+      if (u.includes('/api/stats')) return Promise.resolve(makeRes({}));
       boardReads.push(u);
       if (hang) {
         signals.push(opts && opts.signal);
