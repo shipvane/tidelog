@@ -251,18 +251,31 @@ body {
 
 .panel-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.5rem 0.9rem;
   font-size: 0.86rem;
 }
 
+/* A label and its control wrap as one unit, so a narrow panel breaks between
+   the type filter and the search box rather than inside a label. */
+.panel-controls .control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
 .panel-controls label {
+  white-space: nowrap;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 500;
 }
 
-.panel-controls select {
+.panel-controls select,
+.panel-controls input {
+  font: inherit;
   padding: 0.35rem 0.65rem;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -272,11 +285,23 @@ body {
   cursor: pointer;
 }
 
-.panel-controls select:hover {
+.panel-controls input {
+  width: 11rem;
+  min-width: 0;
+  cursor: text;
+}
+
+.panel-controls input::placeholder {
+  color: var(--muted);
+}
+
+.panel-controls select:hover,
+.panel-controls input:hover {
   border-color: var(--muted);
 }
 
-.panel-controls select:focus {
+.panel-controls select:focus,
+.panel-controls input:focus {
   outline: 2px solid var(--teal);
   outline-offset: -2px;
 }

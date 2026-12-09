@@ -61,8 +61,21 @@ function withBerth(arrival) {
   };
 }
 
-/** List arrivals, optionally filtered by ?status=expected|arrived|departed|overdue
- *  and/or ?type=<vesselType>. */
+/**
+ * Check if a string matches a search query (case-insensitive substring).
+ */
+function matches(text, query) {
+  return text.toLowerCase().includes(query.toLowerCase());
+}
+
+/**
+ * List arrivals, optionally filtered by ?status=expected|arrived|departed|overdue,
+ * ?type=<vesselType>, and/or ?q=<searchQuery>.
+ *
+ * The search query matches vessel names and IMO numbers (case-insensitive).
+ * An empty or whitespace-only q means no search filter is applied.
+ * If q is repeated, use the first value and ignore others.
+ */
 router.get('/', (req, res) => {
   let arrivals = [...db.state.arrivals.values()];
 
@@ -82,6 +95,33 @@ router.get('/', (req, res) => {
       return res.status(400).json({ error: `type must be one of: ${VESSEL_TYPES.join(', ')}` });
     }
     arrivals = arrivals.filter((a) => a.vesselType === type);
+  }
+
+  // Handle search query parameter
+  if (req.query.q) {
+    // If q is an array (repeated parameter), use the first value
+    const query = Array.isArray(req.query.q) ? req.query.q[0] : req.query.q;
+    // `?q[a]=b` parses to an object; anything but a string is a bad request,
+    // not a 500 from calling .trim() on it.
+    if (typeof query !== 'string') {
+      return res.status(400).json({ error: 'q must be a plain text search string' });
+    }
+    const trimmedQuery = query.trim();
+
+    // Only apply filter if the query is not empty or whitespace-only
+    if (trimmedQuery) {
+      arrivals = arrivals.filter((a) => {
+        // Match against vessel name
+        if (matches(a.vesselName, trimmedQuery)) {
+          return true;
+        }
+        // Match against IMO (which is stored as "IMO 9074729")
+        if (a.imo && matches(a.imo, trimmedQuery)) {
+          return true;
+        }
+        return false;
+      });
+    }
   }
 
   res.json({ arrivals: arrivals.map(withBerth) });

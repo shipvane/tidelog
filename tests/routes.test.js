@@ -149,6 +149,124 @@ describe('/api/arrivals', () => {
     expect(result.body.arrivals[0].status).toBe('arrived');
   });
 
+  describe('GET ?q= search query filtering', () => {
+    test('matches vessel name case-insensitively', async () => {
+      await request(app).post('/api/arrivals').send(validManifest());
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'Tarn Voyager', imo: undefined }));
+
+      const lower = await request(app).get('/api/arrivals?q=northern');
+      expect(lower.body.arrivals).toHaveLength(1);
+      expect(lower.body.arrivals[0].vesselName).toBe('MV Northern Star');
+
+      const upper = await request(app).get('/api/arrivals?q=NORTHERN');
+      expect(upper.body.arrivals).toHaveLength(1);
+      expect(upper.body.arrivals[0].vesselName).toBe('MV Northern Star');
+
+      const mixed = await request(app).get('/api/arrivals?q=NoRtHeRn');
+      expect(mixed.body.arrivals).toHaveLength(1);
+      expect(mixed.body.arrivals[0].vesselName).toBe('MV Northern Star');
+    });
+
+    test('matches IMO number with or without IMO prefix', async () => {
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ imo: 'IMO 9074729' }));
+
+      const withoutPrefix = await request(app).get('/api/arrivals?q=9074729');
+      expect(withoutPrefix.body.arrivals).toHaveLength(1);
+      expect(withoutPrefix.body.arrivals[0].vesselName).toBe('MV Northern Star');
+
+      const withPrefix = await request(app).get('/api/arrivals?q=imo%209074729');
+      expect(withPrefix.body.arrivals).toHaveLength(1);
+      expect(withPrefix.body.arrivals[0].vesselName).toBe('MV Northern Star');
+
+      const imoLower = await request(app).get('/api/arrivals?q=IMO%209074729');
+      expect(imoLower.body.arrivals).toHaveLength(1);
+      expect(imoLower.body.arrivals[0].vesselName).toBe('MV Northern Star');
+    });
+
+    test('empty or whitespace-only q means no filter', async () => {
+      await request(app).post('/api/arrivals').send(validManifest());
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'Tarn Voyager', imo: undefined }));
+
+      const empty = await request(app).get('/api/arrivals?q=');
+      expect(empty.body.arrivals).toHaveLength(2);
+
+      const whitespace = await request(app).get('/api/arrivals?q=%20%20%20');
+      expect(whitespace.body.arrivals).toHaveLength(2);
+    });
+
+    test('q combines with status filter', async () => {
+      const { body } = await request(app).post('/api/arrivals').send(validManifest());
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'Tarn Voyager', imo: undefined }));
+      await request(app).post(`/api/arrivals/${body.arrival.id}/arrive`).send({});
+
+      const result = await request(app).get('/api/arrivals?q=northern&status=arrived');
+      expect(result.body.arrivals).toHaveLength(1);
+      expect(result.body.arrivals[0].vesselName).toBe('MV Northern Star');
+      expect(result.body.arrivals[0].status).toBe('arrived');
+
+      const noMatch = await request(app).get('/api/arrivals?q=northern&status=expected');
+      expect(noMatch.body.arrivals).toHaveLength(0);
+    });
+
+    test('q combines with type filter', async () => {
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'Big Cargo', vesselType: 'cargo' }));
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'Big Tanker', vesselType: 'tanker', imo: undefined }));
+
+      const cargoResult = await request(app).get('/api/arrivals?q=big&type=cargo');
+      expect(cargoResult.body.arrivals).toHaveLength(1);
+      expect(cargoResult.body.arrivals[0].vesselName).toBe('Big Cargo');
+      expect(cargoResult.body.arrivals[0].vesselType).toBe('cargo');
+
+      const tankerResult = await request(app).get('/api/arrivals?q=big&type=tanker');
+      expect(tankerResult.body.arrivals).toHaveLength(1);
+      expect(tankerResult.body.arrivals[0].vesselName).toBe('Big Tanker');
+      expect(tankerResult.body.arrivals[0].vesselType).toBe('tanker');
+    });
+
+    test('repeated q parameter: use the first value', async () => {
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'Alpha Vessel' }));
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'Beta Vessel', imo: undefined }));
+
+      // When q is repeated, the server uses the first value
+      const res = await request(app).get('/api/arrivals?q=alpha&q=beta');
+      expect(res.status).toBe(200);
+      expect(res.body.arrivals).toHaveLength(1);
+      expect(res.body.arrivals[0].vesselName).toBe('Alpha Vessel');
+    });
+
+    test('a non-string q (?q[a]=b) is a 400, not a 500', async () => {
+      const res = await request(app).get('/api/arrivals?q[a]=b');
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/q must be/);
+    });
+
+    test('no results returns empty array', async () => {
+      await request(app)
+        .post('/api/arrivals')
+        .send(validManifest({ vesselName: 'MV Northern Star' }));
+
+      const res = await request(app).get('/api/arrivals?q=nonexistent');
+      expect(res.status).toBe(200);
+      expect(res.body.arrivals).toHaveLength(0);
+    });
+  });
+
   test('GET /:id returns one arrival and 404s on unknown ids', async () => {
     const { body } = await request(app).post('/api/arrivals').send(validManifest());
 
