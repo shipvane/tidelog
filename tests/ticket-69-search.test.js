@@ -97,9 +97,10 @@ describe('Search box wiring (ticket #69)', () => {
     const { window } = await bootApp();
     const searchBox = window.document.getElementById('search-arrivals');
     expect(searchBox).not.toBeNull();
-    expect(searchBox.type).toBe('text');
-    expect(searchBox.placeholder).toContain('Name') ||
-      expect(searchBox.placeholder).toContain('IMO');
+    // type=search: the browser's clear button fires `input`, which re-runs the search.
+    expect(searchBox.type).toBe('search');
+    expect(searchBox.placeholder).toContain('Name');
+    expect(searchBox.placeholder).toContain('IMO');
   });
 
   test('typing in the search box triggers a debounced fetch with q parameter', async () => {
@@ -202,6 +203,8 @@ describe('Search box wiring (ticket #69)', () => {
     expect(emptyCell).not.toBeNull();
     expect(emptyCell.textContent).toContain('nonexistent');
     expect(emptyCell.textContent).toMatch(/No arrivals match/);
+    // The count updates on the empty path too, instead of keeping the last render's number.
+    expect(window.document.getElementById('arrivals-count').textContent).toBe('0 matches');
   });
 
   test('clearing the search box shows all results again', async () => {

@@ -452,11 +452,16 @@ function renderArrivals(arrivals, berths, searchQuery) {
   const body = document.getElementById('arrivals-body');
   body.replaceChildren();
 
+  const searching = Boolean(searchQuery && searchQuery.trim());
+  document.getElementById('arrivals-count').textContent = searching
+    ? `${arrivals.length} match${arrivals.length === 1 ? '' : 'es'}`
+    : `${arrivals.length} vessel${arrivals.length === 1 ? '' : 's'} logged`;
+
   if (arrivals.length === 0) {
     const row = el('tr');
     let cellText;
-    if (searchQuery && searchQuery.trim()) {
-      cellText = `No arrivals match "${searchQuery}".`;
+    if (searching) {
+      cellText = `No arrivals match "${searchQuery.trim()}".`;
     } else {
       cellText = 'No arrivals logged yet.';
     }
@@ -499,9 +504,6 @@ function renderArrivals(arrivals, berths, searchQuery) {
 
     body.appendChild(row);
   }
-
-  document.getElementById('arrivals-count').textContent =
-    `${arrivals.length} vessel${arrivals.length === 1 ? '' : 's'} logged`;
 }
 
 /**

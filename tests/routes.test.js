@@ -250,6 +250,12 @@ describe('/api/arrivals', () => {
       expect(res.body.arrivals[0].vesselName).toBe('Alpha Vessel');
     });
 
+    test('a non-string q (?q[a]=b) is a 400, not a 500', async () => {
+      const res = await request(app).get('/api/arrivals?q[a]=b');
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/q must be/);
+    });
+
     test('no results returns empty array', async () => {
       await request(app)
         .post('/api/arrivals')
