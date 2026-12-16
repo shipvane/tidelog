@@ -3,3 +3,7 @@ coverage/
 .env
 *.log
 .DS_Store
+# Playwright (npm run test:browser / npm run screenshots)
+test-results/
+playwright-report/
+screenshots/

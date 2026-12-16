@@ -42,6 +42,9 @@ Storage is in-memory — restarting the server resets the log.
 npm test           # jest unit + route tests
 npm run lint       # eslint
 npm run format:check
+npx playwright install chromium   # once per machine
+npm run test:browser              # real-browser layout tests (Chromium)
+npm run screenshots               # full-page PNGs into ./screenshots
 ```
 
 ## API overview
@@ -79,6 +82,7 @@ routes/     Express routers + the in-memory store (db.js)
 public/     the dashboard — vanilla HTML/CSS/JS, no build step
 server.js   Express app entry (API + static UI)
 tests/      jest unit tests for lib/ and supertest route tests
+browser-tests/  Playwright layout tests: what jsdom cannot measure
 ```
 
 The domain modules in `lib/` are pure and fully unit-tested; the routes are
@@ -92,7 +96,8 @@ feature backlog.
 - **Tests**: `npm test` runs jest; route tests spin the app in-process via
   supertest, no port binding needed
 - **CI**: `.github/workflows/ci.yml` runs install → lint → format check →
-  tests on every push to `main` and every pull request
+  tests on every push to `main` and every pull request, plus a second job that
+  runs the browser tests and uploads the report and screenshots
 
 ## License
 

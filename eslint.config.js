@@ -5,7 +5,7 @@ const globals = require('globals');
 
 module.exports = [
   {
-    ignores: ['node_modules/', 'coverage/'],
+    ignores: ['node_modules/', 'coverage/', 'test-results/', 'playwright-report/'],
   },
   js.configs.recommended,
   {
@@ -26,6 +26,13 @@ module.exports = [
     files: ['tests/**/*.js'],
     languageOptions: {
       globals: { ...globals.node, ...globals.jest },
+    },
+  },
+  {
+    // Functions here are handed to page.evaluate and run inside Chromium.
+    files: ['browser-tests/support/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
     },
   },
   {

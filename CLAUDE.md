@@ -21,12 +21,13 @@ migration story — do not add one without being asked.
 
 ## Layout
 
-| path      | what goes there                                                          |
-| --------- | ------------------------------------------------------------------------ |
-| `lib/`    | pure logic, no Express. Tides, berths, dues, CSV, manifest validation    |
-| `routes/` | Express routers. Thin — parse, call `lib/`, respond                      |
-| `public/` | the whole UI: `index.html`, `app.js`, `styles.css`, plus `tide-chart.js` |
-| `tests/`  | Jest. `supertest` for routes, `jsdom` for markup                         |
+| path             | what goes there                                                          |
+| ---------------- | ------------------------------------------------------------------------ |
+| `lib/`           | pure logic, no Express. Tides, berths, dues, CSV, manifest validation    |
+| `routes/`        | Express routers. Thin — parse, call `lib/`, respond                      |
+| `public/`        | the whole UI: `index.html`, `app.js`, `styles.css`, plus `tide-chart.js` |
+| `tests/`         | Jest. `supertest` for routes, `jsdom` for markup                         |
+| `browser-tests/` | Playwright in Chromium: layout and geometry jsdom cannot measure         |
 
 **Express on the server; nothing at all on the client.** `server.js` and
 `routes/` are Express. `public/` is served as written — vanilla browser JS in a
@@ -51,20 +52,34 @@ on unformatted code — run `npm run format` rather than hand-aligning. Prettier
 `singleQuote`, `printWidth: 100`, `trailingComma: es5`; ESLint adds `eqeqeq`
 (smart) and `no-var`. Do not argue with either in review; they are machine-checked.
 
+## Browser tests
+
+```bash
+npm run test:browser   # Playwright + Chromium, starts its own server
+```
+
+**Required** when a change to `public/` is about something being visible, sized,
+reachable or laid out: add or extend a spec in `browser-tests/` that measures it
+(helpers in `browser-tests/support/geometry.js`). Specs run at 1440, 1100 and
+390 px. One is an expected failure (`test.fail`): the #41 criterion is still
+unmet. If your change fixes it, delete that line. First run on a machine:
+`npx playwright install chromium`. `npm run screenshots` writes full-page PNGs.
+
 ## Things that bite
 
 **jsdom does no layout. It cannot tell you anything is visible.** This is the most
 expensive lesson in the repo and it cost three PRs. The Assign button shipped
 (#40), was unreachable, was "fixed" by dropping a column and adding a jsdom test
 asserting the button is in the DOM (#42) — which passed, because the button was
-_always_ in the DOM; that was never the failing condition — and was finally fixed
-at the real constraint, `.panel { overflow: hidden }` clipping the scroll
-container (#44).
+_always_ in the DOM; that was never the failing condition — then #44 removed
+`.panel { overflow: hidden }`. Measured later in Chromium, none of the three made
+it visible at 1440 px: it sits past the right edge of `.table-wrap`, behind a
+sideways scroll macOS paints no scrollbar for (the #41 browser test).
 
 So: **a DOM-presence assertion is not weak evidence of visibility, it is no
 evidence at all.** jsdom has no viewport, no box model, no paint. If a change is
 about something being visible, reachable, or not clipped, either measure geometry
-in a real browser engine (`scrollWidth` vs `clientWidth`, `getBoundingClientRect`
+in `browser-tests/` (`scrollWidth` vs `clientWidth`, `getBoundingClientRect`
 containment) or **say plainly in the PR that visibility is unverified and attach a
 screenshot**. A passing test that measures the wrong thing is worse than no test,
 because it ends the conversation.

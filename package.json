@@ -1,7 +1,7 @@
 {
   "name": "tidelog",
   "version": "0.1.0",
-  "description": "TideLog — harbor operations logbook: vessel arrivals, berth assignment, and tide windows",
+  "description": "TideLog \u2014 harbor operations logbook: vessel arrivals, berth assignment, and tide windows",
   "private": true,
   "main": "server.js",
   "engines": {
@@ -12,7 +12,9 @@
     "test": "jest",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:browser": "playwright test",
+    "screenshots": "node scripts/screenshots.js"
   },
   "keywords": [
     "harbor",
@@ -29,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",
+    "@playwright/test": "1.66.0",
     "eslint": "^9.20.0",
     "globals": "^15.14.0",
     "jest": "^29.7.0",
